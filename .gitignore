@@ -5,3 +5,5 @@ casos/*/constant/polyMesh/
 geometria/*.msh
 *.log
 dynamicCode/
+viz/
+*.mp4
