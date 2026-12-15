@@ -4,7 +4,8 @@ Lee el campo U y los centros de celda del tiempo final de cada caso en
 viz/, rasteriza el plano medio z=0 como fondo |U| y advecta partículas
 trazadoras con la velocidad real de OpenFOAM sobre cada panel, para que
 se vean el avance, la carga a la pared externa del curvado y la
-recirculación de la esquina viva. Parámetros: ninguno (rutas fijas).
+recirculación de la esquina viva, con los perfiles de velocidad
+de entrada y salida dibujados sobre cada tubo. Parámetros: ninguno (rutas fijas).
 Devuelve: mp4 y portada en la raíz del proyecto.
 """
 import re, subprocess, pathlib, hashlib
@@ -46,7 +47,7 @@ def datos_caso(caso):
     vx, vy, máscara del fluido, puntos de entrada) en coordenadas del
     panel 960x380, con vy ya orientada a pantalla (crece hacia abajo).
     """
-    t = sorted((BASE / "viz" / caso).glob("[0-9]*"), key=lambda p: int(p.name))[-1]
+    t = sorted((BASE / "viz2" / caso).glob("[0-9]*"), key=lambda p: int(p.name))[-1]
     x, y, z = (leer_campo(t / f"Cc{e}") for e in "xyz")
     uvec = leer_campo(t / "U", vector=True)
     sel = np.abs(z) < 0.0025
@@ -79,7 +80,69 @@ def datos_caso(caso):
     cols = np.where(mascara.any(axis=0))[0]
     entrada = np.argwhere(mascara & (np.arange(PW)[None, :] <= cols.min() + 14)
                           & (vx > 50))
-    return fondo, vx, vy, mascara, entrada
+    perfiles = perfiles_caso(caso, x, y, uvec, esc, x.min(), y.min())
+    return fondo, vx, vy, mascara, entrada, perfiles
+
+
+def _perfil(coord, vel, lo, hi, n=25):
+    """Promedia la velocidad axial en n franjas entre lo y hi.
+
+    Parámetros: coordenada transversal y velocidad axial de las celdas,
+    extremos de la sección. Devuelve (centros, medias) en m y m/s; las
+    franjas sin celdas se interpolan para dibujar una curva continua.
+    """
+    bordes = np.linspace(lo, hi, n + 1)
+    centros = (bordes[:-1] + bordes[1:]) / 2
+    medias = np.full(n, np.nan)
+    for i in range(n):
+        sel = (coord >= bordes[i]) & (coord <= bordes[i + 1])
+        if sel.any():
+            medias[i] = vel[sel].mean()
+    buenas = ~np.isnan(medias)
+    return centros, np.interp(centros, centros[buenas], medias[buenas])
+
+
+def perfiles_caso(caso, x, y, uvec, esc, xmin, ymin):
+    """Extrae los perfiles de velocidad de entrada y salida del caso.
+
+    Parámetros: nombre del caso, coordenadas y velocidad de las celdas del
+    plano medio, escala px/m y origen físico. Devuelve dict con las curvas
+    ya en píxeles del panel y los máximos medidos (m/s y posición en m):
+    entrada parabólica a la izquierda; salida a la derecha en el recto y
+    arriba en los codos, donde la pared externa es el lado +x.
+    """
+    def px_x(v):
+        """Convierte una coordenada x física a píxel del panel."""
+        return (v - xmin) * esc + (PW - (x.max() - xmin) * esc) / 2
+
+    def px_y(v):
+        """Convierte una coordenada y física a píxel del panel."""
+        return PH - 1 - ((v - ymin) * esc + (PH - (y.max() - ymin) * esc) / 2)
+
+    ent = x < xmin + 0.008
+    cy, uy = _perfil(y[ent], uvec[ent, 0], -0.02, 0.02)
+    x_base = px_x(xmin) + 6
+    curva_ent = [(x_base + max(u, 0) / 0.11 * 110, px_y(c))
+                 for c, u in zip(cy, uy)]
+    if caso == "recto":
+        sal = x > x.max() - 0.008
+        cy2, uy2 = _perfil(y[sal], uvec[sal, 0], -0.02, 0.02)
+        x_base2 = px_x(x.max()) - 6
+        curva_sal = [(x_base2 - max(u, 0) / 0.11 * 110, px_y(c))
+                     for c, u in zip(cy2, uy2)]
+        centro, coord_max = 0.0, cy2[uy2.argmax()]
+    else:
+        sal = y > y.max() - 0.008
+        lo, hi = x[sal].min(), x[sal].max()
+        cx2, ux2 = _perfil(x[sal], uvec[sal, 1], lo, hi)
+        y_base2 = px_y(y.max()) + 6
+        curva_sal = [(px_x(c), y_base2 + max(u, 0) / 0.11 * 110)
+                     for c, u in zip(cx2, ux2)]
+        centro, coord_max = (lo + hi) / 2, cx2[ux2.argmax()]
+        uy2 = ux2
+    return {"entrada": curva_ent, "salida": curva_sal,
+            "max_entrada": float(uy.max()), "max_salida": float(uy2.max()),
+            "desplazamiento_cm": float((coord_max - centro) * 100)}
 
 
 def muestrear(campo, pos):
@@ -99,7 +162,7 @@ def crear_particulas(datos, rng):
     siembra inicial llena el panel desde el primer fotograma y las
     reposiciones posteriores nacen en la entrada.
     """
-    _, vx, vy, mascara, _ = datos
+    _, vx, vy, mascara, *_ = datos
     coords = np.argwhere(mascara)[:, ::-1].astype(float)  # (x, y)
     peso = np.hypot(vx[mascara], vy[mascara]) + 20
     elegidas = rng.choice(len(coords), N_PARTICULAS, p=peso / peso.sum())
@@ -115,7 +178,7 @@ def avanzar(part, datos, dt, rng):
     Repone en la entrada las que salen del fluido, se estancan o agotan
     su vida, para mantener el flujo continuo sin cruzar paredes.
     """
-    _, vx, vy, mascara, entrada = datos
+    _, vx, vy, mascara, entrada, *_ = datos
     vel = np.column_stack([muestrear(vx, part["pos"]), muestrear(vy, part["pos"])])
     part["prev"] = part["pos"].copy()
     part["pos"] = part["pos"] + vel * dt
@@ -149,9 +212,13 @@ def fotograma(t, paneles, logo, particulas):
         img.paste(lg, (40, 25), lg if lg.mode == "RGBA" else None)
     texto_centrado(d, 150, "¿Por qué un codo frena el agua?", 52)
     texto_centrado(d, 220, "El curvado pierde 3× · el vivo, 10×", 46, DORADO)
+    d.line([250, 292, 310, 292], fill=DORADO, width=5)
+    d.text((322, 276), "entrada máx 0,099 m/s", font=fuente(30), fill=TEXTO)
+    d.line([660, 292, 720, 292], fill=(120, 220, 255), width=5)
+    d.text((732, 276), "perfil salida", font=fuente(30), fill=TEXTO)
     for i, ((caso, nombre, dp, k), datos, part) in enumerate(
             zip(CASOS, paneles, particulas)):
-        y0 = 310 + i * 440
+        y0 = 330 + i * 435
         d.text((60, y0), nombre, font=fuente(40), fill=TEXTO)
         etiqueta = (f"Δp = {dp:.2f} Pa" + (f"   K = {k:.2f}" if k else "")).replace(".", ",")
         d.text((W - 60 - d.textlength(etiqueta, font=fuente(40)), y0),
@@ -163,6 +230,23 @@ def fotograma(t, paneles, logo, particulas):
                    fill=(255, 244, 214), width=3)
             d.ellipse([60 + qx - 3, y0 + 55 + qy - 3, 60 + qx + 3, y0 + 55 + qy + 3],
                       fill=(255, 255, 255))
+        # Perfiles de velocidad reales sobre el tubo: entrada dorada y
+        # salida cian, con la misma escala en los tres casos.
+        perfiles = datos[5]
+        for clave, color in (("entrada", DORADO), ("salida", (120, 220, 255))):
+            puntos = [(60 + px, y0 + 55 + py) for px, py in perfiles[clave]]
+            d.line(puntos, fill=color, width=6, joint="curve")
+        desp = perfiles["desplazamiento_cm"]
+        donde = ("en el centro" if abs(desp) < 0.3 else
+                 f"{abs(desp):.1f} cm hacia la pared externa".replace(".", ","))
+        nota = (f"salida máx {perfiles['max_salida']:.3f} m/s · {donde}"
+                ).replace(".", ",")
+        # La nota va abajo en el recto y arriba en los codos, donde el
+        # panel está vacío y no tapa el perfil de entrada.
+        ny = y0 + 382 if i == 0 else y0 + 190
+        d.rectangle([70, ny, 80 + d.textlength(nota, font=fuente(30)),
+                     ny + 46], fill=(19, 19, 21))
+        d.text((78, ny + 6), nota, font=fuente(30), fill=(120, 220, 255))
         d.rectangle([60, y0 + 55, 1020, y0 + 435], outline=(70, 70, 78), width=2)
     if 21 <= t < 28:  # Fragmento de código a mitad del vídeo.
         d.rectangle([60, 700, 1020, 1080], fill=(24, 24, 28), outline=DORADO, width=3)

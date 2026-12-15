@@ -7,3 +7,5 @@ geometria/*.msh
 dynamicCode/
 viz/
 *.mp4
+viz2/
+__pycache__/

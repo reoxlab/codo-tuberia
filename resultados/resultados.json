@@ -5,27 +5,37 @@
     "reynolds": 2000,
     "velocidad_media_m_s": 0.05,
     "nu_m2_s": 1e-06,
-    "tramo_recto_cada_lado_m": 0.10,
+    "tramo_recto_cada_lado_m": 0.1,
     "radio_codo_curvado_m": 0.06,
     "presion_dinamica_Pa": 1.25,
     "entrada": "perfil parabólico desarrollado",
     "medicion_dp": "presión media en sección de entrada menos salida"
   },
-  "publicado_video": {"dp_curvado_Pa": 0.87, "dp_recto_Pa": 0.28, "K_curvado": 0.47},
+  "publicado_video": {
+    "dp_curvado_Pa": 0.87,
+    "dp_recto_Pa": 0.28,
+    "K_curvado": 0.47
+  },
   "reproduccion_magi_linearUpwind": {
-    "tetraedros": {"curvado": 217738, "recto": 212760},
+    "tetraedros": {
+      "curvado": 217738,
+      "recto": 212760
+    },
     "dp_curvado_Pa": 0.779,
     "dp_recto_Pa": 0.258,
     "K_curvado": 0.42,
-    "iteraciones_convergencia": {"curvado": 272, "recto": 252}
+    "iteraciones_convergencia": {
+      "curvado": 272,
+      "recto": 252
+    }
   },
   "codo_vivo": {
     "tetraedros": 151078,
     "tetraedros_fino": 536277,
     "dp_Pa_malla_base_limitedLinear": 2.85,
     "dp_Pa_malla_fina_limitedLinear": 2.82,
-    "dp_Pa_malla_fina_upwind": 2.60,
-    "K": 2.10,
+    "dp_Pa_malla_fina_upwind": 2.6,
+    "K": 2.1,
     "definicion_K": "(dp - fricción recta de la línea central 0,20 m) / presión dinámica",
     "carga_pared_externa_salida_pct": 23.7,
     "balance_masa_relativo": 4.5e-06,
@@ -35,5 +45,23 @@
     "dp_vivo_sobre_curvado_publicado": 3.24,
     "dp_vivo_sobre_recto_publicado": 10.1,
     "K_vivo_sobre_K_curvado": 4.5
+  },
+  "perfiles_velocidad": {
+    "nota": "plano medio, franjas de 25, campos viz2 (recto y curvado linearUpwind, vivo upwind); entrada parabólica impuesta",
+    "recto": {
+      "max_entrada_m_s": 0.0993,
+      "max_salida_m_s": 0.0879,
+      "desplazamiento_cm": 0.0
+    },
+    "curvado": {
+      "max_entrada_m_s": 0.0992,
+      "max_salida_m_s": 0.0792,
+      "desplazamiento_cm": 1.57
+    },
+    "vivo": {
+      "max_entrada_m_s": 0.0991,
+      "max_salida_m_s": 0.07,
+      "desplazamiento_cm": 1.57
+    }
   }
 }
