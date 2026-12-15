@@ -1,0 +1,7 @@
+casos/*/processor*/
+casos/*/[1-9]*/
+casos/*/postProcessing/
+casos/*/constant/polyMesh/
+geometria/*.msh
+*.log
+dynamicCode/
